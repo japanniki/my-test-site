@@ -1,0 +1,641 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Star Striker - Tactical Mastery</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #000;
+            font-family: 'Consolas', 'Courier New', monospace;
+            touch-action: none;
+        }
+        canvas {
+            display: block;
+            image-rendering: pixelated;
+        }
+        #ui-overlay {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            color: white;
+            user-select: none;
+        }
+        .hud {
+            padding: 20px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+        #sp-container {
+            width: 200px;
+            height: 8px;
+            background: #111;
+            border: 1px solid #333;
+            overflow: hidden;
+        }
+        #sp-bar {
+            width: 0%;
+            height: 100%;
+            background: #00f2ff;
+            transition: width 0.1s;
+        }
+        #menu, #game-over, #warning {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(0, 5, 20, 0.95);
+            padding: 40px;
+            border-radius: 4px;
+            text-align: center;
+            border: 1px solid #00f2ff;
+            pointer-events: auto;
+            min-width: 350px;
+            box-shadow: 0 0 20px rgba(0, 242, 255, 0.2);
+        }
+        #warning {
+            border-color: #ff0000;
+            background: rgba(40, 0, 0, 0.8);
+            color: #fff;
+            animation: blink 0.3s infinite alternate;
+            pointer-events: none;
+            box-shadow: 0 0 30px rgba(255, 0, 0, 0.5);
+        }
+        @keyframes blink { from { opacity: 1; } to { opacity: 0.5; } }
+        #boss-hp-container {
+            position: absolute;
+            bottom: 40px;
+            left: 50%;
+            transform: translateX(-50%);
+            width: 70%;
+            height: 10px;
+            background: #111;
+            border: 1px solid #fff;
+            display: none;
+        }
+        #boss-hp-bar { width: 100%; height: 100%; background: #ff0044; transition: width 0.3s; }
+        .btn {
+            padding: 15px 20px;
+            border: 1px solid #00f2ff;
+            background: transparent;
+            color: #00f2ff;
+            font-size: 16px;
+            text-transform: uppercase;
+            cursor: pointer;
+            margin-bottom: 10px;
+            width: 100%;
+            transition: all 0.2s;
+        }
+        .btn:hover { background: #00f2ff; color: #000; box-shadow: 0 0 15px #00f2ff; }
+        .btn-hard:hover { border-color: #ff0044; background: #ff0044; color: #fff; box-shadow: 0 0 15px #ff0044; }
+        .hidden { display: none; }
+        .difficulty-desc { font-size: 12px; color: #888; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <div id="ui-overlay">
+        <div class="hud">
+            <div class="flex justify-between items-end w-full max-w-md">
+                <div>
+                    <div class="text-xs text-blue-400">DATA_SCORE</div>
+                    <div class="text-2xl font-bold" id="scoreVal">0</div>
+                </div>
+                <div class="text-right">
+                    <div class="text-xs text-red-400">UNIT_INTEGRITY</div>
+                    <div class="text-2xl font-bold" id="hpVal">3</div>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 mt-2">
+                <span class="text-[10px] text-cyan-200 uppercase">Special Charge</span>
+                <div id="sp-container">
+                    <div id="sp-bar"></div>
+                </div>
+                <span id="sp-ready" class="text-[10px] text-white hidden animate-pulse font-bold bg-cyan-600 px-1">READY (V)</span>
+            </div>
+        </div>
+
+        <div id="boss-hp-container">
+            <div id="boss-hp-bar"></div>
+            <div id="boss-name" class="absolute w-full text-center text-[10px] font-bold -top-4 tracking-widest">UNKNOWN CONTACT</div>
+        </div>
+
+        <div id="warning" class="hidden">
+            <h1 class="text-5xl font-black italic">WARNING</h1>
+            <p id="warning-text" class="text-lg tracking-tighter">LARGE SCALE ENERGY READING</p>
+        </div>
+
+        <div id="menu">
+            <h1 class="text-3xl mb-1 font-black text-white italic tracking-tighter">STAR STRIKER</h1>
+            <div class="h-1 w-full bg-blue-500 mb-6"></div>
+            
+            <button class="btn" onclick="startGame('EASY')">MODE: EASY</button>
+            <p class="difficulty-desc">敵の数：少 | 弾速：遅 | 初期HP：5</p>
+            
+            <button class="btn" onclick="startGame('NORMAL')">MODE: NORMAL</button>
+            <p class="difficulty-desc">敵の数：普 | 弾速：普 | 初期HP：3</p>
+            
+            <button class="btn btn-hard" onclick="startGame('HARD')">MODE: HARD</button>
+            <p class="difficulty-desc text-red-900">敵の数：多 | 猛攻弾幕 | 初期HP：2</p>
+
+            <div class="mt-8 text-[10px] text-gray-500 text-left opacity-50 border-t border-gray-800 pt-4">
+                COMMANDS:<br>
+                [MOVE] MOUSE / ARROW KEYS<br>
+                [FIRE] CLICK / SPACEBAR (HOLD)<br>
+                [BOMB] RIGHT-CLICK / V-KEY
+            </div>
+        </div>
+
+        <div id="game-over" class="hidden">
+            <h2 class="text-4xl mb-2 font-black text-red-600 italic">SYSTEM OFFLINE</h2>
+            <div class="text-sm text-gray-400 mb-6">FINAL_RECORD_OBTAINED</div>
+            <p class="text-4xl mb-8 font-bold"><span id="finalScore">0</span></p>
+            <button class="btn" onclick="showMenu()">RETURN TO HUB</button>
+        </div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreVal = document.getElementById('scoreVal');
+        const hpVal = document.getElementById('hpVal');
+        const spBar = document.getElementById('sp-bar');
+        const spReady = document.getElementById('sp-ready');
+        const finalScore = document.getElementById('finalScore');
+        const menu = document.getElementById('menu');
+        const gameOverScreen = document.getElementById('game-over');
+        const warning = document.getElementById('warning');
+        const bossHPContainer = document.getElementById('boss-hp-container');
+        const bossHPBar = document.getElementById('boss-hp-bar');
+        const bossNameLabel = document.getElementById('boss-name');
+
+        let gameState = 'MENU';
+        let score = 0;
+        let hp = 3;
+        let spGauge = 0;
+        const SP_MAX = 100;
+        let frameCount = 0;
+        let lastBossScore = 0;
+        let bossCount = 0;
+        let currentDifficulty = 'NORMAL';
+
+        const DIFFICULTY = {
+            EASY: {
+                spawnRate: 60,
+                enemySpeedMult: 0.7,
+                bulletSpeedMult: 0.6,
+                bossHpMult: 0.6,
+                startHp: 5,
+                scoreMult: 0.5,
+                missileLife: 180
+            },
+            NORMAL: {
+                spawnRate: 40,
+                enemySpeedMult: 1.0,
+                bulletSpeedMult: 1.0,
+                bossHpMult: 1.0,
+                startHp: 3,
+                scoreMult: 1.0,
+                missileLife: 300
+            },
+            HARD: {
+                spawnRate: 22,
+                enemySpeedMult: 1.3,
+                bulletSpeedMult: 1.5,
+                bossHpMult: 1.8,
+                startHp: 2,
+                scoreMult: 2.5,
+                missileLife: 500
+            }
+        };
+
+        let player = null; // Initialized in startGame
+        let bullets = [];
+        let enemyBullets = [];
+        let enemies = [];
+        let items = [];
+        let particles = [];
+        let stars = [];
+        let boss = null;
+        let screenFlash = 0;
+
+        const keys = {};
+        let isMouseDown = false;
+
+        window.addEventListener('keydown', (e) => { 
+            keys[e.code] = true; 
+            if(e.code === "KeyV") useSpecial();
+        });
+        window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+        window.addEventListener('mousedown', () => { isMouseDown = true; });
+        window.addEventListener('mouseup', () => { isMouseDown = false; });
+        window.addEventListener('contextmenu', (e) => { e.preventDefault(); useSpecial(); });
+
+        function resize() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        }
+        window.addEventListener('resize', resize);
+        resize();
+
+        for(let i=0; i<100; i++) {
+            stars.push({
+                x: Math.random() * canvas.width,
+                y: Math.random() * canvas.height,
+                size: Math.random() * 2,
+                speed: Math.random() * 2 + 0.5
+            });
+        }
+
+        let mouseX = canvas.width / 2;
+        let mouseY = canvas.height * 0.8;
+        canvas.addEventListener('mousemove', (e) => { 
+            mouseX = e.clientX; 
+            mouseY = e.clientY; 
+        });
+
+        function showMenu() {
+            gameState = 'MENU';
+            menu.classList.remove('hidden');
+            gameOverScreen.classList.add('hidden');
+            player = null; // Reset player object
+        }
+
+        function startGame(mode) {
+            currentDifficulty = mode;
+            const config = DIFFICULTY[mode];
+            
+            score = 0; 
+            hp = config.startHp; 
+            spGauge = 0; 
+            lastBossScore = 0; 
+            bossCount = 0;
+            
+            player = { 
+                x: canvas.width / 2, 
+                y: canvas.height * 0.8, 
+                w: 36, 
+                h: 36, 
+                power: 1, 
+                speed: 8, 
+                invincible: 0 
+            };
+            
+            enemies = []; bullets = []; enemyBullets = []; items = []; particles = []; boss = null;
+            updateUI();
+            gameState = 'PLAYING';
+            menu.classList.add('hidden');
+            gameOverScreen.classList.add('hidden');
+            warning.classList.add('hidden');
+            bossHPContainer.style.display = 'none';
+        }
+
+        function updateUI() {
+            scoreVal.innerText = Math.floor(score);
+            hpVal.innerText = Math.max(0, hp);
+            spBar.style.width = (spGauge / SP_MAX * 100) + '%';
+            if(spGauge >= SP_MAX) spReady.classList.remove('hidden');
+            else spReady.classList.add('hidden');
+        }
+
+        function takeDamage() {
+            if (!player || player.invincible > 0) return;
+            hp--;
+            player.invincible = 120; 
+            updateUI();
+            createExplosion(player.x, player.y, '#fff', 20);
+            screenFlash = 8;
+            if (hp <= 0) endGame();
+        }
+
+        function useSpecial() {
+            if (gameState !== 'PLAYING' || spGauge < SP_MAX || !player) return;
+            spGauge = 0;
+            updateUI();
+            screenFlash = 25;
+            enemyBullets = [];
+            enemies.forEach(e => {
+                e.hp -= 20;
+                createExplosion(e.x, e.y, '#fff', 10);
+            });
+            if (boss) {
+                boss.hp -= 40;
+                createExplosion(boss.x, boss.y, '#fff', 30);
+            }
+        }
+
+        function createExplosion(x, y, color, count = 10) {
+            for(let i=0; i<count; i++) {
+                particles.push({
+                    x, y,
+                    vx: (Math.random() - 0.5) * 15,
+                    vy: (Math.random() - 0.5) * 15,
+                    life: 1.0,
+                    decay: Math.random() * 0.02 + 0.01,
+                    color
+                });
+            }
+        }
+
+        function fireBullet() {
+            if (!player) return;
+            const bSpeed = -15;
+            if (player.power === 1) {
+                bullets.push({ x: player.x, y: player.y - 20, vx: 0, vy: bSpeed, dmg: 1 });
+            } else if (player.power === 2) {
+                bullets.push({ x: player.x - 12, y: player.y - 15, vx: 0, vy: bSpeed, dmg: 0.8 });
+                bullets.push({ x: player.x + 12, y: player.y - 15, vx: 0, vy: bSpeed, dmg: 0.8 });
+            } else {
+                bullets.push({ x: player.x, y: player.y - 25, vx: 0, vy: bSpeed, dmg: 1.1 });
+                bullets.push({ x: player.x - 20, y: player.y - 5, vx: -2, vy: bSpeed + 1, dmg: 0.7 });
+                bullets.push({ x: player.x + 20, y: player.y - 5, vx: 2, vy: bSpeed + 1, dmg: 0.7 });
+            }
+        }
+
+        function update() {
+            if (gameState !== 'PLAYING' || !player) return;
+            frameCount++;
+            if (screenFlash > 0) screenFlash--;
+            if (player.invincible > 0) player.invincible--;
+
+            const config = DIFFICULTY[currentDifficulty];
+
+            // Player movement
+            if (keys['ArrowUp'] || keys['KeyW']) player.y -= player.speed;
+            if (keys['ArrowDown'] || keys['KeyS']) player.y += player.speed;
+            if (keys['ArrowLeft'] || keys['KeyA']) player.x -= player.speed;
+            if (keys['ArrowRight'] || keys['KeyD']) player.x += player.speed;
+            
+            player.x += (mouseX - player.x) * 0.2;
+            player.y += (mouseY - player.y) * 0.2;
+            player.x = Math.max(20, Math.min(canvas.width - 20, player.x));
+            player.y = Math.max(20, Math.min(canvas.height - 20, player.y));
+
+            // Fire
+            if (frameCount % 7 === 0 && (keys['Space'] || isMouseDown)) fireBullet();
+
+            // Background
+            stars.forEach(s => { s.y += s.speed; if(s.y > canvas.height) s.y = 0; });
+
+            // Spawn Enemies
+            if (frameCount % config.spawnRate === 0 && !boss && warning.classList.contains('hidden')) {
+                const roll = Math.random();
+                let enemy = { x: Math.random() * (canvas.width - 60) + 30, y: -50, hp: 1, speed: 4 * config.enemySpeedMult, score: 100, color: '#00f2ff', pattern: 'straight' };
+                if (roll > 0.6) enemy = { ...enemy, hp: 4, speed: 2.5 * config.enemySpeedMult, score: 250, color: '#f2ff00', pattern: 'shooter' };
+                if (roll > 0.9) enemy = { ...enemy, hp: 2, speed: 3 * config.enemySpeedMult, score: 500, color: '#ff00ff', pattern: 'homing' };
+                enemies.push(enemy);
+            }
+
+            // Bullets
+            bullets = bullets.filter(b => {
+                b.x += b.vx; b.y += b.vy;
+                return b.y > -50 && b.y < canvas.height + 50;
+            });
+
+            // Enemy Bullets
+            enemyBullets = enemyBullets.filter(eb => {
+                if (eb.isHoming && player) {
+                    eb.life--;
+                    if (eb.life <= 0) {
+                        createExplosion(eb.x, eb.y, eb.color, 4);
+                        return false;
+                    }
+                    const angle = Math.atan2(player.y - eb.y, player.x - eb.x);
+                    eb.vx += Math.cos(angle) * 0.2;
+                    eb.vy += Math.sin(angle) * 0.2;
+                    const speed = Math.sqrt(eb.vx*eb.vx + eb.vy*eb.vy);
+                    const maxS = (eb.isBoss ? 5.5 : 4) * config.bulletSpeedMult;
+                    if(speed > maxS) { eb.vx = (eb.vx/speed)*maxS; eb.vy = (eb.vy/speed)*maxS; }
+                }
+                eb.x += eb.vx; eb.y += eb.vy;
+
+                // Hit Player
+                if (player && Math.abs(eb.x - player.x) < 18 && Math.abs(eb.y - player.y) < 18) {
+                    takeDamage(); return false;
+                }
+                // Homing can be shot
+                if (eb.isHoming) {
+                    let destroyed = false;
+                    for (let i = 0; i < bullets.length; i++) {
+                        const b = bullets[i];
+                        if (Math.abs(b.x - eb.x) < 20 && Math.abs(b.y - eb.y) < 20) {
+                            destroyed = true; 
+                            bullets.splice(i, 1);
+                            break;
+                        }
+                    }
+                    if (destroyed) { createExplosion(eb.x, eb.y, eb.color, 5); score += 20 * config.scoreMult; return false; }
+                }
+                return eb.y > -50 && eb.y < canvas.height + 50 && eb.x > -50 && eb.x < canvas.width + 50;
+            });
+
+            // Boss Logic
+            if (score >= lastBossScore + 3000 && !boss && warning.classList.contains('hidden')) {
+                warning.classList.remove('hidden');
+                setTimeout(() => {
+                    if (gameState !== 'PLAYING') return;
+                    warning.classList.add('hidden');
+                    bossCount++;
+                    const type = bossCount % 2 === 0 ? 'MISSILE' : 'BARRAGE';
+                    const baseHp = type === 'MISSILE' ? 180 : 150;
+                    boss = {
+                        x: canvas.width / 2, y: -100, targetY: 150,
+                        hp: baseHp * config.bossHpMult, maxHp: baseHp * config.bossHpMult,
+                        type, moveAngle: 0, state: 'ENTRY'
+                    };
+                    bossHPContainer.style.display = 'block';
+                    bossNameLabel.innerText = type === 'MISSILE' ? 'STORM_MISSILE_UNIT' : 'GALAXY_STRIKER_CORE';
+                }, 3000);
+            }
+
+            if (boss) {
+                if (boss.state === 'ENTRY') {
+                    boss.y += (boss.targetY - boss.y) * 0.05;
+                    if (Math.abs(boss.y - boss.targetY) < 1) boss.state = 'ACTIVE';
+                } else {
+                    boss.moveAngle += 0.02;
+                    boss.x = canvas.width/2 + Math.sin(boss.moveAngle) * (canvas.width * 0.3);
+                    
+                    if (boss.type === 'MISSILE') {
+                        const mFreq = currentDifficulty === 'HARD' ? 60 : 100;
+                        if (frameCount % mFreq === 0) {
+                            enemyBullets.push({ x: boss.x-40, y: boss.y, vx: -2, vy: 2, isHoming: true, life: config.missileLife, color: '#ff00ff', isBoss: true });
+                            enemyBullets.push({ x: boss.x+40, y: boss.y, vx: 2, vy: 2, isHoming: true, life: config.missileLife, color: '#ff00ff', isBoss: true });
+                        }
+                    } else {
+                        const bFreq = currentDifficulty === 'HARD' ? 40 : 60;
+                        if (frameCount % bFreq === 0) {
+                            const count = currentDifficulty === 'HARD' ? 24 : 12;
+                            for(let i=0; i<count; i++) {
+                                const angle = (Math.PI*2/count)*i + boss.moveAngle;
+                                enemyBullets.push({ x: boss.x, y: boss.y, vx: Math.cos(angle)*5*config.bulletSpeedMult, vy: Math.sin(angle)*5*config.bulletSpeedMult, color: '#f44' });
+                            }
+                        }
+                    }
+                }
+                
+                bullets = bullets.filter(b => {
+                    if (Math.abs(b.x - boss.x) < 60 && Math.abs(b.y - boss.y) < 40) {
+                        boss.hp -= b.dmg;
+                        bossHPBar.style.width = (boss.hp / boss.maxHp * 100) + '%';
+                        createExplosion(b.x, b.y, '#ff0', 1);
+                        if (boss.hp <= 0) {
+                            createExplosion(boss.x, boss.y, '#fff', 50);
+                            score += 5000 * config.scoreMult;
+                            lastBossScore = score;
+                            spGauge = Math.min(SP_MAX, spGauge + 50);
+                            boss = null; bossHPContainer.style.display = 'none';
+                            items.push({ x: canvas.width/2, y: 150, type: 'power' });
+                            updateUI();
+                        }
+                        return false;
+                    }
+                    return true;
+                });
+            }
+
+            // Enemies
+            enemies = enemies.filter(e => {
+                e.y += e.speed;
+                if (e.pattern === 'shooter' && frameCount % 80 === 0) {
+                    enemyBullets.push({ x: e.x, y: e.y, vx: 0, vy: 5 * config.bulletSpeedMult, color: '#f80' });
+                }
+                if (e.pattern === 'homing' && frameCount % 120 === 0) {
+                    enemyBullets.push({ x: e.x, y: e.y, vx: 0, vy: 2, isHoming: true, life: config.missileLife, color: '#ff00ff' });
+                }
+
+                if (player && Math.abs(e.x - player.x) < 25 && Math.abs(e.y - player.y) < 25) {
+                    takeDamage(); return false;
+                }
+
+                let dead = false;
+                for (let i = 0; i < bullets.length; i++) {
+                    const b = bullets[i];
+                    if (Math.abs(b.x - e.x) < 25 && Math.abs(b.y - e.y) < 25) {
+                        e.hp -= b.dmg; 
+                        bullets.splice(i, 1);
+                        if(e.hp <= 0) dead = true;
+                        break;
+                    }
+                }
+
+                if (dead) {
+                    createExplosion(e.x, e.y, e.color, 8);
+                    score += e.score * config.scoreMult;
+                    spGauge = Math.min(SP_MAX, spGauge + 5);
+                    if(Math.random() < 0.1) items.push({ x: e.x, y: e.y, type: Math.random() < 0.3 ? 'hp' : 'power' });
+                    updateUI();
+                    return false;
+                }
+                return e.y < canvas.height + 50;
+            });
+
+            // Items
+            items = items.filter(it => {
+                it.y += 2;
+                if (player && Math.abs(it.x - player.x) < 30 && Math.abs(it.y - player.y) < 30) {
+                    if (it.type === 'hp') hp = Math.min(hp + 1, 8);
+                    else player.power = Math.min(player.power + 1, 3);
+                    updateUI(); return false;
+                }
+                return it.y < canvas.height + 50;
+            });
+
+            // Particles
+            particles = particles.filter(p => {
+                p.x += p.vx; p.y += p.vy; p.life -= p.decay;
+                return p.life > 0;
+            });
+        }
+
+        function endGame() {
+            gameState = 'GAMEOVER';
+            finalScore.innerText = Math.floor(score);
+            gameOverScreen.classList.remove('hidden');
+            bossHPContainer.style.display = 'none';
+        }
+
+        function draw() {
+            ctx.fillStyle = '#000';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            ctx.fillStyle = '#fff';
+            stars.forEach(s => {
+                ctx.globalAlpha = s.speed / 2.5;
+                ctx.fillRect(s.x, s.y, s.size, s.size);
+            });
+            ctx.globalAlpha = 1;
+
+            ctx.fillStyle = '#0f0';
+            bullets.forEach(b => ctx.fillRect(b.x-2, b.y-10, 4, 20));
+
+            enemyBullets.forEach(eb => {
+                ctx.fillStyle = eb.color;
+                if (eb.isHoming) {
+                    ctx.save(); ctx.translate(eb.x, eb.y);
+                    ctx.rotate(Math.atan2(eb.vy, eb.vx) + Math.PI/2);
+                    ctx.beginPath(); ctx.moveTo(0, -8); ctx.lineTo(-5, 6); ctx.lineTo(5, 6); ctx.closePath(); ctx.fill();
+                    ctx.restore();
+                } else {
+                    ctx.beginPath(); ctx.arc(eb.x, eb.y, 5, 0, Math.PI*2); ctx.fill();
+                }
+            });
+
+            enemies.forEach(e => {
+                ctx.fillStyle = e.color;
+                ctx.beginPath(); ctx.moveTo(e.x, e.y+15); ctx.lineTo(e.x-15, e.y-15); ctx.lineTo(e.x+15, e.y-15); ctx.closePath(); ctx.fill();
+            });
+
+            if (boss) {
+                ctx.fillStyle = boss.type === 'MISSILE' ? '#a0f' : '#f04';
+                ctx.fillRect(boss.x-50, boss.y-30, 100, 60);
+                ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
+                ctx.strokeRect(boss.x-55, boss.y-35, 110, 70);
+            }
+
+            items.forEach(it => {
+                ctx.fillStyle = it.type === 'hp' ? '#f00' : '#ff0';
+                ctx.font = 'bold 12px Arial'; ctx.textAlign = 'center';
+                ctx.fillText(it.type === 'hp' ? '[REPAIR]' : '[POWER]', it.x, it.y);
+            });
+
+            if (gameState !== 'GAMEOVER' && player) {
+                if (player.invincible > 0 && frameCount % 6 < 3) ctx.globalAlpha = 0.3;
+                ctx.fillStyle = '#00f2ff';
+                ctx.beginPath(); ctx.moveTo(player.x, player.y-18); ctx.lineTo(player.x-18, player.y+12); ctx.lineTo(player.x+18, player.y+12); ctx.closePath(); ctx.fill();
+                if (player.invincible > 0) ctx.globalAlpha = 1;
+                
+                if (keys['Space'] || isMouseDown) {
+                    ctx.fillStyle = '#f80';
+                    ctx.fillRect(player.x-4, player.y+12, 8, 10 + Math.random()*10);
+                }
+            }
+
+            particles.forEach(p => {
+                ctx.globalAlpha = p.life; ctx.fillStyle = p.color;
+                ctx.fillRect(p.x, p.y, 2, 2);
+            });
+            ctx.globalAlpha = 1;
+
+            if (screenFlash > 0) {
+                ctx.fillStyle = `rgba(255, 255, 255, ${screenFlash/30})`;
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+            }
+        }
+
+        function gameLoop() {
+            update(); draw(); requestAnimationFrame(gameLoop);
+        }
+        gameLoop();
+    </script>
+</body>
+</html>
